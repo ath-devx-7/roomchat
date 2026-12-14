@@ -232,7 +232,7 @@ Two things to know before you run it:
 
 ## Deployment
 
-`render.yaml` is a [Render](https://render.com) Blueprint that provisions all three pieces the app needs — the ASGI web service, PostgreSQL, and a Key Value (Redis) instance for the channel layer — and wires the connection details between them automatically. Point a new Blueprint at the repository and no environment variables need to be entered by hand: `SECRET_KEY` is generated, the five `DB_*` values come from the database, `REDIS_URL` comes from the Key Value instance, and `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` are derived in `settings.py` from the hostname Render injects.
+`render.yaml` is a [Render](https://render.com) Blueprint that provisions the ASGI web service and a Key Value (Redis) instance for the channel layer. PostgreSQL is hosted outside Render (for example on [Supabase](https://supabase.com), through its session pooler, which works over IPv4). When you create a new Blueprint from the repository, Render asks for the five `DB_*` values, which you copy from your database provider. Everything else is filled in automatically: `SECRET_KEY` is generated, `REDIS_URL` comes from the Key Value instance, and `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` are derived in `settings.py` from the hostname Render injects. Later Blueprint syncs never overwrite the `DB_*` values.
 
 `.env.production.example` documents the same variable set for deploying anywhere else.
 
@@ -245,6 +245,5 @@ A few details specific to this stack:
 
 Worth knowing before you deploy on the free tier:
 
-- Free PostgreSQL instances are deleted after 30 days.
 - Free web services spin down after ~15 minutes of inactivity, and the first request afterwards takes 30–60 seconds. Because a room is deleted along with its messages when its last member disconnects, a spin-down or a redeploy destroys every live room and its chat history — the intended design, just triggered more often than it is locally.
 - A normal redeploy closes every socket cleanly, but a crash or a killed process skips that cleanup and can leave stale presence rows behind, which can make an empty room report itself as full.

@@ -1,16 +1,10 @@
 # Render Blueprint for RoomChat.
 #
-# Stands up three services: the ASGI web service, a Postgres database and a Key Value
-# (Redis) instance for the realtime layer (roomchat/realtime.py). All three must share a
-# region — fromDatabase yields the database's *internal* hostname and fromService yields
-# redis://red-xxxx:6379, and neither resolves across regions.
-
-databases:
-  - name: roomchat-db
-    databaseName: roomchat
-    user: roomchat
-    plan: free
-    region: oregon
+# Stands up two services: the ASGI web service and a Key Value (Redis) instance for the
+# realtime layer (roomchat/realtime.py). Both must share a region — fromService yields
+# redis://red-xxxx:6379, an internal hostname that doesn't resolve across regions.
+#
+# PostgreSQL is external (not managed here): the DB_* values are set in the dashboard.
 
 services:
   - type: keyvalue
@@ -52,26 +46,18 @@ services:
         value: "False"
       # ALLOWED_HOSTS is deliberately absent — settings.py derives it from
       # RENDER_EXTERNAL_HOSTNAME, which Render injects automatically.
+      # sync: false = entered in the dashboard. Render asks for them only when it first
+      # creates the service, and later syncs never overwrite them.
       - key: DB_NAME
-        fromDatabase:
-          name: roomchat-db
-          property: database
+        sync: false
       - key: DB_USER
-        fromDatabase:
-          name: roomchat-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: roomchat-db
-          property: password
+        sync: false
       - key: DB_HOST
-        fromDatabase:
-          name: roomchat-db
-          property: host
+        sync: false
       - key: DB_PORT
-        fromDatabase:
-          name: roomchat-db
-          property: port
+        sync: false
       - key: REDIS_URL
         fromService:
           type: keyvalue
