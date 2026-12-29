@@ -82,10 +82,76 @@ Two other ways a room ends: the owner can delete it outright, or transfer owners
 
 Kick bans hang off the room row and are removed by the same cascade, so a kick lasts exactly as long as the room does and there is no unban flow to build.
 
-One gap worth knowing: that cleanup only runs from the WebSocket disconnect handler. A room is created by an ordinary HTTP request, so a room that is created but never actually entered has no disconnect to trigger on and will sit in the database indefinitely, holding its room code, with zero members and zero messages.
+Cleanup and message history each have a gap, listed under [Known limitations](#known-limitations).
 
-While a room is alive, opening it loads its first **100 messages** of history; anything beyond that
-is not sent to the client.
+## Design decisions
+
+### Sessions instead of JWT
+
+I wanted to be able to take away a user's access at once. A JWT (a signed token the client holds)
+stays valid until it expires, so I keep sessions in the database, where deleting the row makes the
+next request or WebSocket handshake anonymous. The cost is a database lookup for the session on
+each signed-in request. The session is only checked when a WebSocket opens, so deleting it does not
+close a socket that is already open.
+
+### Redis pub/sub instead of an in-memory layer
+
+An in-memory layer only reaches sockets inside its own process. With Redis pub/sub, a room event
+reaches every process that has a member of that room connected. Redis does not store these events,
+so I accepted that anything published while it is down is lost. Redis also holds the rate-limit
+counters, so login, sign-up and joining by code fail during an outage too.
+
+### From Django Channels to FastAPI
+
+When I moved the app from Django to FastAPI, I replaced Channels with a small in-house layer in
+`roomchat/realtime.py`. It covers only the parts of Channels this app used: consumers, groups and
+Redis delivery. Channels depends on Django, so keeping it would have meant keeping Django installed
+as well. The cost is that connection handling, cleanup and Redis errors are now my code to maintain,
+and it supports only a single Redis host.
+
+### Kicks stored as bans
+
+A broadcast can be lost, so a kick must not depend on message delivery. I write a ban row and remove
+the member in one database commit before telling their socket to close, and both the room API and the
+WebSocket check for a ban on entry. Only sending a "kicked" event would have been simpler, but the
+user could reconnect straight away. Closing the open socket still goes through Redis, so if that one
+event is lost, the socket stays open and the ban only applies the next time the user tries to enter.
+
+### One socket per user per room
+
+Presence tracks one socket per user. With two tabs open, a kicked user could keep one alive, and
+the room could be deleted while someone was still in it. Now the newest socket takes over and the
+old one is closed, instead of the app tracking every tab separately. The cost is that you cannot
+keep the same room open on a laptop and a phone at the same time.
+
+### Validating WebSocket messages by type
+
+A client can send any JSON over a WebSocket. I use Pydantic discriminated unions, where the
+message's `type` field picks the schema, so every message is validated before a handler runs. The
+alternative is checking fields by hand inside each handler. The cost is that each new message type
+needs a schema, a place in the union and an entry in the handler table, and forgetting that last
+entry means the message is silently ignored.
+
+### React bundle committed to the repo
+
+Render's Python runtime has no npm, so I build the frontend locally and commit the result. The
+alternative is hosting it separately, but serving it from the same origin as the API keeps cookies
+and routing simple. The cost is generated files in git and a manual build step after every frontend
+change (step 8 of [Installation & Setup](#installation--setup)).
+
+### Rooms deleted when the last member leaves
+
+Rooms are temporary by design, as described in [Room lifecycle](#room-lifecycle). The app checks for
+an empty room when a member disconnects, and deleting the room row removes everything attached to it.
+The alternative is to keep rooms until the owner deletes them. The cost is that there is no grace
+period: if the only person in a room refreshes the page or loses their connection, the room and its
+messages are gone.
+
+### One uvicorn worker on Render
+
+`render.yaml` sets `--workers 1` explicitly, so Render's `WEB_CONCURRENCY` setting cannot change it.
+The alternative is several workers, which the Redis layer allows. With one, a single process carries
+all HTTP and WebSocket traffic, and a normal restart closes every socket and so ends every live room.
 
 ## Feature gaps
 
@@ -93,6 +159,17 @@ The UI is deliberately a little larger than the backend: some affordances are vi
 functional (avatars, friend presence, member counts on invitations, typing indicators, password
 reset). They are known gaps rather than bugs, so check this list before assuming something is
 broken.
+
+## Known limitations
+
+- The capacity check and the join are separate steps, so two users arriving together can both take
+  the last slot and push a room over its limit. Locking the room row for both steps would fix it.
+- Opening a room loads its oldest 100 messages instead of the newest. Anything beyond that is not
+  sent to the client.
+- A room that is created but never entered is never deleted. Cleanup only runs when a WebSocket
+  disconnects, and a room is created by an ordinary HTTP request, so there is nothing to trigger it.
+- There is no CI pipeline, so the tests only run when I run them. There is no monitoring beyond
+  Render's own health check.
 
 ## Prerequisites
 
@@ -230,3 +307,8 @@ Two things to know before you run it:
 
 - **PostgreSQL and Redis must both be running.** There is no in-memory channel-layer override in the test settings, so the suite stops before running any test if Redis is unreachable. It creates its own database, `test_<DB_NAME>`, and drops it at the end, so the database user needs permission to create databases (the default `postgres` superuser has it).
 - **Don't run the suite while a dev server is live on the same Redis.** The tests use fixed channel-group names, and Redis pub/sub is not scoped by database number — so pointing the suite at a different `/N` will not isolate it from a running server. The suite checks for this and refuses to start.
+
+## How this was built
+
+I designed the backend. I planned the Django to FastAPI migration and carried it out in phases with
+Claude Code. The frontend was built with AI tools.
