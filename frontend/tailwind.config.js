@@ -47,8 +47,8 @@ module.exports = {
                 lead: ["var(--text-lead)", { lineHeight: "1.45" }],
             },
             colors: {
-                // Hallmark roles. accent and muted are renamed signal (the fluorescent) and ink-3 here, because
-                // shadcn already uses those two names for other things (export-formats.md).
+                // Color roles. accent and muted are renamed signal (the fluorescent) and ink-3 here, because
+                // shadcn already uses those two names for other things.
                 paper: {
                     DEFAULT: "var(--color-paper)",
                     2: "var(--color-paper-2)",

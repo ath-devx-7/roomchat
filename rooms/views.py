@@ -193,7 +193,7 @@ def join_room(request: Request, form=Depends(form_data)):
 def room_detail_api(request: Request, room_code: str):
     """Room metadata plus message history, behind the room-access gates.
 
-    The order of the checks below is the security spine of the app — see CLAUDE.md.
+    The order of the checks below is the security spine of the app.
     Actual joining still happens over the WebSocket.
     """
     room = db.scalars(

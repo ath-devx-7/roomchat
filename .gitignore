@@ -1,8 +1,10 @@
 # Claude #
 CLAUDE.md
 .claude/
-# design.md
-# PRODUCT.md
+.impeccable/
+.playwright-mcp/
+design.md
+PRODUCT.md
 
 # Logs #
 *.log

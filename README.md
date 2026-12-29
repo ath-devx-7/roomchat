@@ -1,5 +1,7 @@
 # RoomChat
 
+**Live app:** https://roomchat-y3wl.onrender.com
+
 RoomChat is a full-stack real-time communication platform that allows authenticated users to create and join chat rooms using unique room codes. Unlike traditional request-response web applications, RoomChat leverages WebSockets to provide instant message delivery, live presence updates, room invitations, and moderation actions without requiring page refreshes.
 
 The project was built to explore modern real-time web application architecture on ASGI, while implementing features commonly found in collaborative communication platforms. It started on Django and Django Channels and was later migrated to FastAPI, with a small in-house WebSocket and Redis pub/sub layer in place of Channels.
@@ -82,9 +84,8 @@ Kick bans hang off the room row and are removed by the same cascade, so a kick l
 
 One gap worth knowing: that cleanup only runs from the WebSocket disconnect handler. A room is created by an ordinary HTTP request, so a room that is created but never actually entered has no disconnect to trigger on and will sit in the database indefinitely, holding its room code, with zero members and zero messages.
 
-While a room is alive, opening it loads **100 messages** of history; anything beyond that is not
-sent to the client. Note this is currently the *oldest* 100 rather than the most recent — a known
-bug.
+While a room is alive, opening it loads its first **100 messages** of history; anything beyond that
+is not sent to the client.
 
 ## Feature gaps
 
@@ -229,21 +230,3 @@ Two things to know before you run it:
 
 - **PostgreSQL and Redis must both be running.** There is no in-memory channel-layer override in the test settings, so the suite stops before running any test if Redis is unreachable. It creates its own database, `test_<DB_NAME>`, and drops it at the end, so the database user needs permission to create databases (the default `postgres` superuser has it).
 - **Don't run the suite while a dev server is live on the same Redis.** The tests use fixed channel-group names, and Redis pub/sub is not scoped by database number — so pointing the suite at a different `/N` will not isolate it from a running server. The suite checks for this and refuses to start.
-
-## Deployment
-
-`render.yaml` is a [Render](https://render.com) Blueprint that provisions the ASGI web service and a Key Value (Redis) instance for the channel layer. PostgreSQL is hosted outside Render (for example on [Supabase](https://supabase.com), through its session pooler, which works over IPv4). When you create a new Blueprint from the repository, Render asks for the five `DB_*` values, which you copy from your database provider. Everything else is filled in automatically: `SECRET_KEY` is generated, `REDIS_URL` comes from the Key Value instance, and `ALLOWED_HOSTS` / `CSRF_TRUSTED_ORIGINS` are derived in `settings.py` from the hostname Render injects. Later Blueprint syncs never overwrite the `DB_*` values.
-
-`.env.production.example` documents the same variable set for deploying anywhere else.
-
-A few details specific to this stack:
-
-- **The server must be an ASGI server (uvicorn), not a WSGI one like plain Gunicorn.** WebSockets need ASGI, so the start command is `uvicorn roomchat.asgi:application --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips '*'`. A WSGI server would break every real-time feature.
-- **Migrations run at build time.** The build command is `pip install -r requirements.txt && alembic upgrade head`.
-- **Static files are served by the app itself** from inside the ASGI process, with a content hash in each asset URL (`?v=…`), so there is no build-time static step and no separate static host to configure.
-- **The frontend is not built during deployment.** Render's build runs the Python runtime, which has no npm, so `static/react/` is committed and served as-is. Rebuild and commit it locally whenever the frontend changes.
-
-Worth knowing before you deploy on the free tier:
-
-- Free web services spin down after ~15 minutes of inactivity, and the first request afterwards takes 30–60 seconds. Because a room is deleted along with its messages when its last member disconnects, a spin-down or a redeploy destroys every live room and its chat history — the intended design, just triggered more often than it is locally.
-- A normal redeploy closes every socket cleanly, but a crash or a killed process skips that cleanup and can leave stale presence rows behind, which can make an empty room report itself as full.
